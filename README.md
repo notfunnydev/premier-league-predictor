@@ -1,7 +1,21 @@
 # Premier League Match Outcome Predictor
 
 Predicts whether a Premier League match ends in a **home win, draw or away win**, using
-only information available before kickoff. Built with pandas, scikit-learn, XGBoost and matplotlib.
+only information available before kickoff. Built with pandas, scikit-learn, XGBoost and matplotlib, with a desktop app in CustomTkinter.
+
+## Download the app
+
+**[Download PremierLeaguePredictor.exe](https://github.com/notfunnydev/premier-league-predictor/releases/latest)** (Windows, about 115 MB, no Python needed).
+
+Pick any two teams to get win/draw/loss probabilities, see predictions for the next fixtures,
+check the league table, and press **Update data** to pull in the latest results.
+
+![App: predict a match](assets/app_predict.png)
+
+![App: upcoming fixtures](assets/app_fixtures.png)
+
+> Windows may say "Windows protected your PC" the first time, because the app isn't code-signed.
+> Click **More info → Run anyway**. The first launch takes a few seconds while it unpacks.
 
 ## Results
 
@@ -68,7 +82,14 @@ python -m venv .venv
 .\.venv\Scripts\python.exe src\predict.py "Arsenal v Man City" "Coventry v Liverpool"
 ```
 
-Example output:
+Run the desktop app from source, or build the `.exe` yourself (output in `dist/`):
+
+```powershell
+.\.venv\Scripts\python.exe srcpp.py
+.uild_exe.ps1
+```
+
+Example command-line output:
 
 ```
 Date        Match                                Home   Draw   Away   Pick
@@ -83,7 +104,11 @@ src/download.py   fetch season CSVs and fixtures from football-data.co.uk
 src/features.py   load matches, rolling form, Elo, feature table (no leakage)
 src/train.py      time-ordered train/test, XGBoost tuning (TimeSeriesSplit), evaluation
 src/plots.py      matplotlib charts
-src/predict.py    predict upcoming fixtures with the saved model
+src/predictor.py  shared prediction logic (plain XGBoost model, no scikit-learn needed)
+src/predict.py    predict upcoming fixtures from the command line
+src/app.py        desktop app (CustomTkinter)
+build_exe.ps1     package the app into one .exe with PyInstaller
+assets/           app icon and screenshots
 outputs/          charts and metrics.json
 ```
 

@@ -4,3 +4,6 @@ scikit-learn>=1.5
 xgboost>=2.1
 matplotlib>=3.9
 requests>=2.32
+customtkinter>=5.2
+# packaging the desktop app
+pyinstaller>=6.10

@@ -9,7 +9,6 @@ The final model (trained on every played match) is saved for predict.py.
 import json
 from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
@@ -141,7 +140,8 @@ def main():
 
     # Final model on everything played, for predicting upcoming fixtures.
     final = make_xgb(**xgb_params).fit(played[cols], played["target"].astype(int))
-    joblib.dump({"model": final, "features": cols}, MODEL_DIR / "xgb_final.joblib")
+    # Plain XGBoost JSON (keeps feature names); loadable without scikit-learn.
+    final.get_booster().save_model(MODEL_DIR / "xgb_final.json")
 
     summary = {
         "test_season": TEST_SEASON,

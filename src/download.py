@@ -27,10 +27,11 @@ def fetch(url, dest):
     return len(resp.content)
 
 
-def main():
-    DATA_DIR.mkdir(exist_ok=True)
-    for code in season_codes():
-        dest = DATA_DIR / f"E0_{code}.csv"
+def main(data_dir=DATA_DIR, last_season=LAST_SEASON):
+    data_dir = Path(data_dir)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    for code in season_codes(last=last_season):
+        dest = data_dir / f"E0_{code}.csv"
         try:
             size = fetch(BASE_URL.format(code=code), dest)
             print(f"season {code}: {size / 1024:.0f} KB")
@@ -38,7 +39,7 @@ def main():
             print(f"season {code}: not available ({exc})")
 
     try:
-        size = fetch(FIXTURES_URL, DATA_DIR / "fixtures.csv")
+        size = fetch(FIXTURES_URL, data_dir / "fixtures.csv")
         print(f"upcoming fixtures: {size / 1024:.0f} KB")
     except requests.HTTPError as exc:
         print(f"upcoming fixtures: not available ({exc})")

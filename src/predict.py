@@ -9,12 +9,12 @@ Run src/download.py first to pick up the latest results and fixtures.
 import sys
 from pathlib import Path
 
-import joblib
 import pandas as pd
 
-from features import LABEL_NAMES, build_features, load_matches, load_upcoming
+from features import LABEL_NAMES, load_matches, load_upcoming
+from predictor import Predictor
 
-MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "xgb_final.joblib"
+MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "xgb_final.json"
 
 
 def parse_fixtures(args, played):
@@ -35,25 +35,20 @@ def parse_fixtures(args, played):
 
 
 def main():
-    bundle = joblib.load(MODEL_PATH)
-    model, cols = bundle["model"], bundle["features"]
-
+    predictor = Predictor(MODEL_PATH)
     played = load_matches()
     played = played[played["FTR"].notna()]
     upcoming = parse_fixtures(sys.argv[1:], played) if len(sys.argv) > 1 else load_upcoming(played)
     if upcoming.empty:
         sys.exit("No upcoming fixtures found. Pass some, e.g. \"Arsenal v Chelsea\".")
 
-    # Upcoming games go through the same feature pipeline, after all played matches.
-    feats = build_features(pd.concat([played, upcoming], ignore_index=True))
-    feats = feats.tail(len(upcoming))
-    probs = model.predict_proba(feats[cols])
-
+    preds = predictor.predict(played, upcoming)
     print(f"{'Date':<12}{'Match':<34}{'Home':>7}{'Draw':>7}{'Away':>7}   Pick")
-    for (_, row), p in zip(feats.iterrows(), probs):
+    for row in preds.itertuples():
+        p = [row.p_home, row.p_draw, row.p_away]
         match = f"{row.HomeTeam} v {row.AwayTeam}"
         print(f"{row.Date:%Y-%m-%d}  {match:<34}{p[0]:>7.0%}{p[1]:>7.0%}{p[2]:>7.0%}   "
-              f"{LABEL_NAMES[p.argmax()]}")
+              f"{LABEL_NAMES[max(range(3), key=p.__getitem__)]}")
 
 
 if __name__ == "__main__":

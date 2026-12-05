@@ -41,10 +41,10 @@ def read_csv(path):
     return df
 
 
-def load_matches():
+def load_matches(data_dir=DATA_DIR):
     """All downloaded seasons in one table, oldest first."""
     frames = []
-    for path in sorted(DATA_DIR.glob("E0_*.csv")):
+    for path in sorted(Path(data_dir).glob("E0_*.csv")):
         df = read_csv(path)
         df = df.dropna(subset=["HomeTeam", "AwayTeam"])
         df = df[[c for c in RAW_COLS if c in df.columns]].copy()
@@ -55,9 +55,9 @@ def load_matches():
     return matches.sort_values("Date", kind="stable").reset_index(drop=True)
 
 
-def load_upcoming(played):
+def load_upcoming(played, data_dir=DATA_DIR):
     """Premier League fixtures from fixtures.csv that haven't been played yet."""
-    path = DATA_DIR / "fixtures.csv"
+    path = Path(data_dir) / "fixtures.csv"
     if not path.exists():
         return pd.DataFrame(columns=RAW_COLS + ["Season"])
     fx = read_csv(path)
