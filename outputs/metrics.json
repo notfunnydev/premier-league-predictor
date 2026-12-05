@@ -1,0 +1,65 @@
+{
+  "test_season": "2526",
+  "xgb_params": {
+    "max_depth": 1,
+    "learning_rate": 0.05,
+    "n_estimators": 100
+  },
+  "backtest": {
+    "XGBoost": {
+      "accuracy": 0.4868421052631579,
+      "log_loss": 1.0379652976989746,
+      "draws_predicted": 0
+    },
+    "Random Forest": {
+      "accuracy": 0.4842105263157895,
+      "log_loss": 1.038237412533755,
+      "draws_predicted": 0
+    },
+    "Bookmaker odds": {
+      "accuracy": 0.48947368421052634,
+      "log_loss": 1.0185474335944442,
+      "draws_predicted": 0
+    },
+    "Always home win": {
+      "accuracy": 0.4263157894736842,
+      "log_loss": 1.0850840611841535,
+      "draws_predicted": 0
+    }
+  },
+  "live": {
+    "XGBoost": {
+      "accuracy": 0.4728682170542636,
+      "log_loss": 1.0270583629608154,
+      "draws_predicted": 0
+    },
+    "Random Forest": {
+      "accuracy": 0.43410852713178294,
+      "log_loss": 1.0326035892839993,
+      "draws_predicted": 0
+    },
+    "Bookmaker odds": {
+      "accuracy": 0.4883720930232558,
+      "log_loss": 1.024033438299598,
+      "draws_predicted": 0
+    },
+    "Always home win": {
+      "accuracy": 0.43410852713178294,
+      "log_loss": 1.0831283807567862,
+      "draws_predicted": 0
+    }
+  },
+  "live_matches": 129,
+  "top_features": {
+    "elo_diff": 0.0432,
+    "home_elo": 0.0014,
+    "diff_shots_for_avg": 0.0007,
+    "diff_ppg_long": 0.0002,
+    "away_sot_for_avg": 0.0001,
+    "away_goals_for_avg": 0.0001,
+    "away_corners_for_avg": 0.0001,
+    "away_elo": 0.0001,
+    "home_sot_for_avg": 0.0,
+    "away_points_avg": 0.0
+  }
+}
