@@ -85,8 +85,8 @@ python -m venv .venv
 Run the desktop app from source, or build the `.exe` yourself (output in `dist/`):
 
 ```powershell
-.\.venv\Scripts\python.exe srcpp.py
-.uild_exe.ps1
+.\.venv\Scripts\python.exe src\app.py
+.\build_exe.ps1
 ```
 
 Example command-line output:
