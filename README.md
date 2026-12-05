@@ -17,6 +17,23 @@ check the league table, and press **Update data** to pull in the latest results.
 > Windows may say "Windows protected your PC" the first time, because the app isn't code-signed.
 > Click **More info → Run anyway**. The first launch takes a few seconds while it unpacks.
 
+### Where the data comes from
+
+| Source | What it gives | How fresh |
+|---|---|---|
+| [football-data.co.uk](https://www.football-data.co.uk/) | results with shots, corners and odds; fixture list | a day or two after each round |
+| [football-data.org](https://www.football-data.org/) (optional, free API key) | scores and fixtures, live scores | minutes after full time |
+
+The app always uses football-data.co.uk. Add a free football-data.org key in **Settings** and
+it also pulls results as soon as games finish (score only, until the fuller row arrives) and
+shows live scores, refreshing every minute while games are in play. Data refreshes
+automatically when the app opens if it's more than 3 hours old.
+
+**Track record:** every time the app updates, it saves its prediction for each upcoming game
+(only while that game's result isn't in its data), then marks it right or wrong once the result
+comes in, week by week. Judge it over many games: at about 50% accuracy, a 10-game round with 4
+or fewer right happens around 4 weeks in 10.
+
 ## Results
 
 Trained on 2016-17 to 2024-25, tested on the full **2025-26** season (380 matches), then
@@ -107,6 +124,8 @@ src/plots.py      matplotlib charts
 src/predictor.py  shared prediction logic (plain XGBoost model, no scikit-learn needed)
 src/predict.py    predict upcoming fixtures from the command line
 src/app.py        desktop app (CustomTkinter)
+src/livefeed.py   football-data.org results, fixtures and live scores
+src/tracker.py    prediction log and track record
 build_exe.ps1     package the app into one .exe with PyInstaller
 assets/           app icon and screenshots
 outputs/          charts and metrics.json

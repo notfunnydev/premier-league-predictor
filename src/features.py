@@ -52,22 +52,46 @@ def load_matches(data_dir=DATA_DIR):
         frames.append(df)
     matches = pd.concat(frames, ignore_index=True)
     matches["Date"] = pd.to_datetime(matches["Date"], dayfirst=True, format="mixed")
+
+    # Fast results from football-data.org (score only), for games the main
+    # source hasn't published yet. Once it has, its fuller row wins.
+    api_path = Path(data_dir) / "api_results.csv"
+    if api_path.exists():
+        api = pd.read_csv(api_path, parse_dates=["Date"], dtype={"Season": str})
+        have = set(zip(matches["Season"], matches["HomeTeam"], matches["AwayTeam"]))
+        api = api[[k not in have for k in zip(api["Season"], api["HomeTeam"], api["AwayTeam"])]]
+        if not api.empty:
+            matches = pd.concat([matches, api.assign(Source="live feed")], ignore_index=True)
     return matches.sort_values("Date", kind="stable").reset_index(drop=True)
 
 
 def load_upcoming(played, data_dir=DATA_DIR):
-    """Premier League fixtures from fixtures.csv that haven't been played yet."""
+    """Premier League fixtures that haven't been played yet, from fixtures.csv and
+    (if present) the football-data.org feed, which also carries live scores."""
+    frames = []
+    season = played["Season"].iloc[-1]
     path = Path(data_dir) / "fixtures.csv"
-    if not path.exists():
-        return pd.DataFrame(columns=RAW_COLS + ["Season"])
-    fx = read_csv(path)
-    fx = fx[fx["Div"] == "E0"].copy()
-    fx["Date"] = pd.to_datetime(fx["Date"], dayfirst=True, format="mixed")
-    already = set(zip(played["Date"], played["HomeTeam"], played["AwayTeam"]))
-    fx = fx[[(d, h, a) not in already for d, h, a in zip(fx["Date"], fx["HomeTeam"], fx["AwayTeam"])]]
-    fx = fx[[c for c in RAW_COLS if c in fx.columns]].copy()
-    fx["Season"] = played["Season"].iloc[-1]
-    return fx.reset_index(drop=True)
+    if path.exists():
+        fx = read_csv(path)
+        fx = fx[fx["Div"] == "E0"].copy()
+        fx["Date"] = pd.to_datetime(fx["Date"], dayfirst=True, format="mixed")
+        fx = fx[[c for c in RAW_COLS + ["Time"] if c in fx.columns]].copy()
+        fx["Season"] = season
+        frames.append(fx)
+    api_path = Path(data_dir) / "api_fixtures.csv"
+    if api_path.exists():
+        api = pd.read_csv(api_path, parse_dates=["Date"], dtype={"Season": str})
+        # A live score must never be read as a result: keep it in its own columns.
+        api = api.rename(columns={"FTHG": "LiveHome", "FTAG": "LiveAway"})
+        frames.insert(0, api)  # first, so it wins the de-duplication below
+    if not frames:
+        return pd.DataFrame(columns=["Date", "HomeTeam", "AwayTeam", "Season"])
+    fx = pd.concat(frames, ignore_index=True)
+    fx = fx.drop_duplicates(subset=["HomeTeam", "AwayTeam"], keep="first")
+    already = set(zip(played["Season"], played["HomeTeam"], played["AwayTeam"]))
+    fx = fx[[(s, h, a) not in already for s, h, a in zip(fx["Season"], fx["HomeTeam"], fx["AwayTeam"])]]
+    order = ["Date", "Time"] if "Time" in fx.columns else ["Date"]
+    return fx.sort_values(order, kind="stable", na_position="last").reset_index(drop=True)
 
 
 def _team_view(matches):

@@ -42,9 +42,14 @@ sys.excepthook = _report_crash
 import customtkinter as ctk  # noqa: E402
 import pandas as pd  # noqa: E402
 
-import download
-from features import load_matches, load_upcoming
-from predictor import Predictor, current_teams, league_table, team_snapshot
+import webbrowser  # noqa: E402
+from datetime import datetime, timedelta  # noqa: E402
+
+import download  # noqa: E402
+import livefeed  # noqa: E402
+import tracker  # noqa: E402
+from features import load_matches, load_upcoming  # noqa: E402
+from predictor import Predictor, current_teams, league_table, team_snapshot  # noqa: E402
 
 APP_NAME = "Premier League Predictor"
 
@@ -57,6 +62,22 @@ MODEL_PATH = RESOURCES / "models" / "xgb_final.json"
 METRICS_PATH = RESOURCES / "outputs" / "metrics.json"
 BUNDLED_DATA = RESOURCES / "data"
 USER_DATA = APP_DIR / "data"
+SETTINGS_PATH = APP_DIR / "settings.json"
+PREDICTION_LOG = APP_DIR / "predictions.csv"
+AUTO_UPDATE_AFTER = timedelta(hours=3)   # refresh on startup if data is older than this
+LIVE_REFRESH_MS = 60_000                 # live-score refresh while games are in play
+
+
+def load_settings():
+    try:
+        return json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(settings):
+    APP_DIR.mkdir(parents=True, exist_ok=True)
+    SETTINGS_PATH.write_text(json.dumps(settings, indent=2), encoding="utf-8")
 
 # --- look --------------------------------------------------------------------
 BG = "#121417"
@@ -279,14 +300,12 @@ class FixturesPage(ctk.CTkFrame):
     def refresh(self):
         for w in self.list.winfo_children():
             w.destroy()
-        upcoming = load_upcoming(self.app.played, USER_DATA)
-        upcoming = upcoming[upcoming["Date"] >= pd.Timestamp.today().normalize()]
-        if upcoming.empty:
+        preds = self.app.upcoming_preds
+        if preds.empty:
             ctk.CTkLabel(self.list, text="No upcoming fixtures are listed yet.\n"
                                          "Fixtures appear a few days before each round. Press Update data to check.",
                          font=font(14), text_color=INK_2, justify="left").pack(anchor="w", padx=10, pady=20)
             return
-        preds = self.app.predictor.predict(self.app.played, upcoming)
         for row in preds.itertuples():
             self._row(row)
 
@@ -294,8 +313,20 @@ class FixturesPage(ctk.CTkFrame):
         c = card(self.list)
         c.pack(fill="x", padx=10, pady=5)
         c.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(c, text=f"{row.Date:%a %d %b}", font=font(12), text_color=INK_2,
-                     width=90, anchor="w").grid(row=0, column=0, rowspan=2, padx=(16, 8), pady=14)
+        c.grid_columnconfigure(0, minsize=114)
+        status = getattr(row, "Status", None)
+        if status in livefeed.LIVE_STATUSES:
+            when = ctk.CTkFrame(c, fg_color="transparent", width=90)
+            when.grid(row=0, column=0, rowspan=2, padx=(16, 8), pady=14, sticky="w")
+            ctk.CTkLabel(when, text="LIVE", font=font(11, "bold"), fg_color=LOSS, corner_radius=4,
+                         text_color="#ffffff", width=40, height=20).pack(anchor="w")
+            score = f"{int(row.LiveHome)}–{int(row.LiveAway)}" if pd.notna(row.LiveHome) else ""
+            ctk.CTkLabel(when, text=score, font=font(16, "bold"), text_color=INK).pack(anchor="w")
+        else:
+            time_text = getattr(row, "Time", None)
+            when = f"{row.Date:%a %d %b}" + (f"\n{time_text}" if isinstance(time_text, str) else "")
+            ctk.CTkLabel(c, text=when, font=font(12), text_color=INK_2, justify="left",
+                         width=90, anchor="w").grid(row=0, column=0, rowspan=2, padx=(16, 8), pady=14)
         ctk.CTkLabel(c, text=f"{row.HomeTeam}  v  {row.AwayTeam}", font=font(15, "bold"),
                      text_color=INK, anchor="w").grid(row=0, column=1, sticky="w", pady=(12, 0))
         probs = [row.p_home, row.p_draw, row.p_away]
@@ -336,6 +367,127 @@ class TablePage(ctk.CTkFrame):
                              text_color=INK).grid(row=i, column=j, padx=8, pady=3)
 
 
+class TrackRecordPage(ctk.CTkFrame):
+    def __init__(self, master, app):
+        super().__init__(master, fg_color=BG)
+        self.app = app
+        page_header(self, "Track record",
+                    "Predictions saved before kickoff, then checked against the real results.")
+        self.tiles = ctk.CTkFrame(self, fg_color="transparent")
+        self.tiles.pack(fill="x", padx=28)
+        self.tiles.grid_columnconfigure((0, 1, 2), weight=1, uniform="s")
+        self.list = ctk.CTkScrollableFrame(self, fg_color=BG)
+        self.list.pack(fill="both", expand=True, padx=18, pady=(10, 18))
+
+    def _tile(self, col, value, label, accent=False):
+        t = card(self.tiles)
+        t.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else 6, 0 if col == 2 else 6))
+        ctk.CTkLabel(t, text=value, font=font(26, "bold"), text_color=HOME if accent else INK,
+                     anchor="w").pack(fill="x", padx=18, pady=(14, 0))
+        ctk.CTkLabel(t, text=label, font=font(12), text_color=INK_2, anchor="w").pack(fill="x", padx=18, pady=(0, 14))
+
+    def refresh(self):
+        for parent in (self.tiles, self.list):
+            for w in parent.winfo_children():
+                w.destroy()
+        log = tracker.settle(PREDICTION_LOG, self.app.played)
+        done = log[log["correct"].notna()] if not log.empty else log
+        right = int(done["correct"].sum()) if not done.empty else 0
+        overall = f"{right / len(done):.0%}" if len(done) else "–"
+        self._tile(0, overall, f"Right overall ({right} of {len(done)} games)", accent=True)
+        if not log.empty:
+            week = log[log["week"] == log["week"].max()]
+            wdone = week[week["correct"].notna()]
+            self._tile(1, f"{int(wdone['correct'].sum())} of {len(wdone)}",
+                       f"Right in the week of {week['week'].iloc[0]:%d %b}")
+        else:
+            self._tile(1, "–", "Right this week")
+        waiting = int(log["correct"].isna().sum()) if not log.empty else 0
+        self._tile(2, str(waiting), "Waiting for a result")
+
+        if log.empty:
+            ctk.CTkLabel(self.list, text=(
+                "No predictions saved yet.\nThe app saves its prediction for every upcoming fixture "
+                "each time it updates,\nthen marks it right or wrong once the result comes in."),
+                font=font(14), text_color=INK_2, justify="left").pack(anchor="w", padx=10, pady=16)
+            return
+        if len(done) < 50:
+            ctk.CTkLabel(self.list, text=(
+                "Judge it over many games: at about 50% accuracy, getting 4 or fewer right in a "
+                "10-game round happens around 4 weeks in 10."),
+                font=font(12), text_color=INK_2, justify="left", wraplength=640).pack(anchor="w", padx=10, pady=(0, 6))
+        for wk, games in sorted(log.groupby("week"), key=lambda g: g[0], reverse=True):
+            settled = games[games["correct"].notna()]
+            head = f"Week of {wk:%d %b %Y}"
+            if len(settled):
+                head += f"   ·   {int(settled['correct'].sum())} of {len(settled)} right"
+            ctk.CTkLabel(self.list, text=head, font=font(15, "bold"), text_color=INK,
+                         anchor="w").pack(fill="x", padx=10, pady=(12, 4))
+            for g in games.sort_values("Date").itertuples():
+                self._row(g)
+
+    def _row(self, g):
+        c = card(self.list)
+        c.pack(fill="x", padx=10, pady=3)
+        c.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(c, text=f"{g.Date:%a %d %b}", font=font(12), text_color=INK_2,
+                     width=80, anchor="w").grid(row=0, column=0, padx=(16, 8), pady=10)
+        if pd.notna(g.result):
+            match = f"{g.HomeTeam}  {int(g.FTHG)}–{int(g.FTAG)}  {g.AwayTeam}"
+        else:
+            match = f"{g.HomeTeam}  v  {g.AwayTeam}"
+        ctk.CTkLabel(c, text=match, font=font(14, "bold"), text_color=INK, anchor="w").grid(row=0, column=1, sticky="w")
+        p = {"H": g.p_home, "D": g.p_draw, "A": g.p_away}[g.pick]
+        ctk.CTkLabel(c, text=f"Picked: {tracker.pick_label(g.pick, g.HomeTeam, g.AwayTeam)} ({p:.0%})",
+                     font=font(12), text_color=INK_2, anchor="e").grid(row=0, column=2, padx=12)
+        if pd.isna(g.correct):
+            text, color = "Waiting", CARD_2
+        elif g.correct:
+            text, color = "Right", WIN
+        else:
+            text, color = "Wrong", LOSS
+        ctk.CTkLabel(c, text=text, font=font(12, "bold"), fg_color=color, corner_radius=6,
+                     text_color="#ffffff", width=74, height=26).grid(row=0, column=3, padx=(0, 16))
+
+
+class SettingsDialog(ctk.CTkToplevel):
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Settings")
+        self.geometry("520x300")
+        self.resizable(False, False)
+        self.configure(fg_color=BG)
+        self.transient(app)
+        self.after(50, self.grab_set)
+        ctk.CTkLabel(self, text="Faster results and live scores", font=font(17, "bold"),
+                     text_color=INK, anchor="w").pack(fill="x", padx=24, pady=(22, 2))
+        ctk.CTkLabel(self, text=(
+            "Add a free football-data.org API key to get results minutes after full time "
+            "(instead of a day or two later) and live scores for games in play."),
+            font=font(12), text_color=INK_2, anchor="w", justify="left", wraplength=470).pack(fill="x", padx=24)
+        link = ctk.CTkLabel(self, text="Get a free key at football-data.org  ↗", font=font(12, "bold"),
+                            text_color=HOME, anchor="w", cursor="hand2")
+        link.pack(fill="x", padx=24, pady=(8, 12))
+        link.bind("<Button-1>", lambda e: webbrowser.open(livefeed.SIGNUP_URL))
+        ctk.CTkLabel(self, text="API key", font=font(12), text_color=INK_2, anchor="w").pack(fill="x", padx=24)
+        self.key = ctk.CTkEntry(self, show="•", height=34, font=font(13), fg_color=CARD_2, border_color=LINE)
+        self.key.pack(fill="x", padx=24)
+        self.key.insert(0, app.settings.get("api_key", ""))
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        row.pack(fill="x", padx=24, pady=18)
+        ctk.CTkButton(row, text="Save", width=100, height=34, fg_color=HOME, hover_color="#2370cd",
+                      font=font(13, "bold"), command=self.save).pack(side="right")
+        ctk.CTkButton(row, text="Cancel", width=90, height=34, fg_color=CARD_2, hover_color=LINE,
+                      font=font(13), command=self.destroy).pack(side="right", padx=8)
+
+    def save(self):
+        self.app.settings["api_key"] = self.key.get().strip()
+        save_settings(self.app.settings)
+        self.destroy()
+        self.app.update_data()
+
+
 class AccuracyPage(ctk.CTkFrame):
     def __init__(self, master, app):
         super().__init__(master, fg_color=BG)
@@ -373,6 +525,9 @@ class AccuracyPage(ctk.CTkFrame):
 
 
 # --- main window -----------------------------------------------------------------
+PAGES = ("Predict a match", "Upcoming fixtures", "Track record", "League table", "Model accuracy")
+
+
 class App(ctk.CTk):
     def __init__(self):
         super().__init__()
@@ -386,8 +541,11 @@ class App(ctk.CTk):
             self.iconbitmap(str(icon))
 
         ensure_user_data()
+        self.settings = load_settings()
         self.predictor = Predictor(MODEL_PATH)
         self.jobs = queue.Queue()
+        self.feed_note = ""
+        self._live_job = None
         self.load_data()
 
         self.grid_columnconfigure(1, weight=1)
@@ -398,16 +556,38 @@ class App(ctk.CTk):
         self.pages = {
             "Predict a match": PredictPage(self.container, self),
             "Upcoming fixtures": FixturesPage(self.container, self),
+            "Track record": TrackRecordPage(self.container, self),
             "League table": TablePage(self.container, self),
             "Model accuracy": AccuracyPage(self.container, self),
         }
         self.show("Predict a match")
         self.after(150, self._poll_jobs)
+        if self._data_is_stale():
+            self.after(400, self.update_data)
 
+    # -- data ------------------------------------------------------------------
     def load_data(self):
+        """Read results and fixtures, predict upcoming games and save those predictions."""
         played = load_matches(USER_DATA)
         self.played = played[played["FTR"].notna()].reset_index(drop=True)
+        upcoming = load_upcoming(self.played, USER_DATA)
+        upcoming = upcoming[upcoming["Date"] >= pd.Timestamp.today().normalize()]
+        self.upcoming_preds = (self.predictor.predict(self.played, upcoming)
+                               if not upcoming.empty else upcoming)
+        tracker.record(PREDICTION_LOG, self.upcoming_preds, self.played)
 
+    def _data_is_stale(self):
+        try:
+            last = datetime.fromisoformat(self.settings["last_update"])
+        except (KeyError, ValueError):
+            return True
+        return datetime.now() - last > AUTO_UPDATE_AFTER
+
+    def _live_games(self):
+        preds = self.upcoming_preds
+        return "Status" in preds and preds["Status"].isin(livefeed.LIVE_STATUSES).any()
+
+    # -- sidebar -----------------------------------------------------------------
     def _build_sidebar(self):
         side = ctk.CTkFrame(self, fg_color=SIDEBAR, corner_radius=0, width=230)
         side.grid(row=0, column=0, sticky="nsw")
@@ -417,7 +597,7 @@ class App(ctk.CTk):
         ctk.CTkLabel(side, text="Premier League · XGBoost", font=font(12), text_color=INK_2,
                      anchor="w").pack(fill="x", padx=22, pady=(0, 22))
         self.nav = {}
-        for name in ("Predict a match", "Upcoming fixtures", "League table", "Model accuracy"):
+        for name in PAGES:
             b = ctk.CTkButton(side, text=name, anchor="w", height=38, corner_radius=8,
                               font=font(14), fg_color="transparent", text_color=INK,
                               hover_color=CARD_2, command=lambda n=name: self.show(n))
@@ -427,17 +607,27 @@ class App(ctk.CTk):
         bottom = ctk.CTkFrame(side, fg_color="transparent")
         bottom.pack(side="bottom", fill="x", padx=16, pady=20)
         self.status = ctk.CTkLabel(bottom, text="", font=font(12), text_color=INK_2,
-                                   anchor="w", justify="left", wraplength=190)
+                                   anchor="w", justify="left", wraplength=195)
         self.status.pack(fill="x", pady=(0, 8))
         self.update_btn = ctk.CTkButton(bottom, text="Update data", height=36, corner_radius=8,
                                         font=font(14, "bold"), fg_color=HOME,
                                         hover_color="#2370cd", command=self.update_data)
         self.update_btn.pack(fill="x")
+        ctk.CTkButton(bottom, text="Settings", height=30, corner_radius=8, font=font(13),
+                      fg_color="transparent", hover_color=CARD_2, text_color=INK_2,
+                      command=lambda: SettingsDialog(self)).pack(fill="x", pady=(6, 0))
         self._set_status()
 
     def _set_status(self, text=None):
+        if text:
+            self.status.configure(text=text)
+            return
         last = self.played["Date"].max()
-        self.status.configure(text=text or f"Results up to {last:%d %b %Y}")
+        feed = "Live feed: on" if self.settings.get("api_key") else "Live feed: off (see Settings)"
+        lines = [f"Results up to {last:%d %b %Y}", feed]
+        if self.feed_note:
+            lines.append(self.feed_note)
+        self.status.configure(text="\n".join(lines))
 
     def show(self, name):
         for n, page in self.pages.items():
@@ -449,42 +639,67 @@ class App(ctk.CTk):
         page.pack(in_=self.container, fill="both", expand=True)
         self.current = name
 
-    def update_data(self):
+    # -- updating ----------------------------------------------------------------
+    def update_data(self, live_only=False):
+        if str(self.update_btn.cget("state")) == "disabled":
+            return  # an update is already running
         self.update_btn.configure(state="disabled", text="Updating…")
-        self._set_status("Downloading the latest results…")
+        if not live_only:
+            self._set_status("Downloading the latest results…")
+        api_key = self.settings.get("api_key", "")
+        known = sorted(set(self.played["HomeTeam"]) | set(self.played["AwayTeam"]))
 
         def work():
-            try:
-                # Refresh last season and this one (the new season's file may not exist yet in July).
+            problems = []
+            if not live_only:
+                # Main source: last season and this one (the new season's file may not exist in July).
                 start = current_season_start()
-                for year in (start - 1, start):
-                    code = f"{year % 100:02d}{(year + 1) % 100:02d}"
-                    try:
-                        download.fetch(download.BASE_URL.format(code=code), USER_DATA / f"E0_{code}.csv")
-                    except Exception:
-                        if year == start - 1:
-                            raise
-                download.fetch(download.FIXTURES_URL, USER_DATA / "fixtures.csv")
-                self.jobs.put(("ok", None))
-            except Exception as exc:
-                self.jobs.put(("error", exc))
+                try:
+                    for year in (start - 1, start):
+                        code = livefeed.season_code(year)
+                        try:
+                            download.fetch(download.BASE_URL.format(code=code), USER_DATA / f"E0_{code}.csv")
+                        except Exception:
+                            if year == start - 1:
+                                raise
+                    download.fetch(download.FIXTURES_URL, USER_DATA / "fixtures.csv")
+                except Exception:
+                    problems.append("Couldn't reach football-data.co.uk.")
+            if api_key:
+                try:
+                    livefeed.update(USER_DATA, api_key, known)
+                except livefeed.ApiError as exc:
+                    problems.append(str(exc))
+                except Exception:
+                    problems.append("Couldn't reach football-data.org.")
+            self.jobs.put(problems)
 
         threading.Thread(target=work, daemon=True).start()
 
     def _poll_jobs(self):
         try:
-            status, err = self.jobs.get_nowait()
+            problems = self.jobs.get_nowait()
         except queue.Empty:
             pass
         else:
             self.update_btn.configure(state="normal", text="Update data")
-            if status == "ok":
-                self.load_data()
-                self._set_status()
-                self.show(self.current)
-            else:
-                self._set_status("Couldn't download. Check your internet connection and try again.")
+            self.feed_note = " ".join(problems)
+            if not problems:
+                self.settings["last_update"] = datetime.now().isoformat(timespec="seconds")
+                save_settings(self.settings)
+            self.load_data()
+            self._set_status()
+            self.show(self.current)
+            self._schedule_live_refresh()
         self.after(150, self._poll_jobs)
+
+    def _schedule_live_refresh(self):
+        """While games are in play, refresh live scores every minute (API only)."""
+        if self._live_job:
+            self.after_cancel(self._live_job)
+            self._live_job = None
+        if self.settings.get("api_key") and self._live_games():
+            self._live_job = self.after(LIVE_REFRESH_MS, lambda: self.update_data(live_only=True))
 
 
 if __name__ == "__main__":
