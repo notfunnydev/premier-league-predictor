@@ -66,6 +66,7 @@ SETTINGS_PATH = APP_DIR / "settings.json"
 PREDICTION_LOG = APP_DIR / "predictions.csv"
 AUTO_UPDATE_AFTER = timedelta(hours=3)   # refresh on startup if data is older than this
 LIVE_REFRESH_MS = 60_000                 # live-score refresh while games are in play
+UPCOMING_DAYS = pd.Timedelta(days=10)    # how far ahead to list and log fixtures
 
 
 def load_settings():
@@ -395,10 +396,10 @@ class TrackRecordPage(ctk.CTkFrame):
         right = int(done["correct"].sum()) if not done.empty else 0
         overall = f"{right / len(done):.0%}" if len(done) else "–"
         self._tile(0, overall, f"Right overall ({right} of {len(done)} games)", accent=True)
-        if not log.empty:
-            week = log[log["week"] == log["week"].max()]
-            wdone = week[week["correct"].notna()]
-            self._tile(1, f"{int(wdone['correct'].sum())} of {len(wdone)}",
+        if not done.empty:
+            # Latest week that has results (not a future week that hasn't started).
+            week = done[done["week"] == done["week"].max()]
+            self._tile(1, f"{int(week['correct'].sum())} of {len(week)}",
                        f"Right in the week of {week['week'].iloc[0]:%d %b}")
         else:
             self._tile(1, "–", "Right this week")
@@ -416,7 +417,14 @@ class TrackRecordPage(ctk.CTkFrame):
                 "Judge it over many games: at about 50% accuracy, getting 4 or fewer right in a "
                 "10-game round happens around 4 weeks in 10."),
                 font=font(12), text_color=INK_2, justify="left", wraplength=640).pack(anchor="w", padx=10, pady=(0, 6))
-        for wk, games in sorted(log.groupby("week"), key=lambda g: g[0], reverse=True):
+        this_monday = pd.Timestamp.today().normalize() - pd.Timedelta(days=pd.Timestamp.today().weekday())
+        weeks = sorted(log.groupby("week"), key=lambda g: g[0])
+        past = [w for w in weeks if w[0] <= this_monday][::-1]   # this week first, then older
+        future = [w for w in weeks if w[0] > this_monday]
+        for i, (wk, games) in enumerate(past + future):
+            if future and i == len(past):
+                ctk.CTkLabel(self.list, text="Coming up", font=font(13), text_color=INK_2,
+                             anchor="w").pack(fill="x", padx=10, pady=(18, 0))
             settled = games[games["correct"].notna()]
             head = f"Week of {wk:%d %b %Y}"
             if len(settled):
@@ -571,10 +579,13 @@ class App(ctk.CTk):
         played = load_matches(USER_DATA)
         self.played = played[played["FTR"].notna()].reset_index(drop=True)
         upcoming = load_upcoming(self.played, USER_DATA)
-        upcoming = upcoming[upcoming["Date"] >= pd.Timestamp.today().normalize()]
+        today = pd.Timestamp.today().normalize()
+        horizon = today + UPCOMING_DAYS
+        # The live feed lists the whole season; only the next couple of rounds are useful.
+        upcoming = upcoming[(upcoming["Date"] >= today) & (upcoming["Date"] < horizon)]
         self.upcoming_preds = (self.predictor.predict(self.played, upcoming)
                                if not upcoming.empty else upcoming)
-        tracker.record(PREDICTION_LOG, self.upcoming_preds, self.played)
+        tracker.record(PREDICTION_LOG, self.upcoming_preds, self.played, horizon)
 
     def _data_is_stale(self):
         try:

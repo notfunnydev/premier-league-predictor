@@ -21,17 +21,24 @@ def load(path):
     return pd.read_csv(path, parse_dates=["Date"], dtype={"Season": str})
 
 
-def record(path, preds, played):
+def record(path, preds, played, horizon=None):
     """Save or refresh predictions for fixtures that haven't been played yet.
 
     `preds` has one row per fixture with p_home / p_draw / p_away. A fixture's
     entry keeps being refreshed (newer data, same game) until its result arrives;
     after that it's frozen.
     """
-    if preds.empty:
-        return
     log = load(path)
     played_keys = set(zip(played["Season"], played["HomeTeam"], played["AwayTeam"]))
+    if horizon is not None and not log.empty:
+        # Drop still-unplayed entries beyond the horizon (re-logged when they come into range).
+        unplayed = [k not in played_keys for k in zip(log["Season"], log["HomeTeam"], log["AwayTeam"])]
+        stale = pd.Series(unplayed, index=log.index) & (log["Date"] >= horizon)
+        if stale.any():
+            log = log[~stale]
+            log.to_csv(path, index=False)
+    if preds.empty:
+        return
     latest_result = played["Date"].max()
     rows = []
     for r in preds.itertuples():
