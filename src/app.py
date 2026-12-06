@@ -104,10 +104,14 @@ def ordinal(n):
     return f"{n}{suffix}"
 
 
-def ensure_user_data():
-    """First run: copy the data that shipped with the app into the user's folder."""
+def ensure_user_data(force=False):
+    """Copy the data that shipped with the app into the user's folder: on first run,
+    or (force=True) to recover from damaged files."""
     USER_DATA.mkdir(parents=True, exist_ok=True)
-    if not any(USER_DATA.glob("E0_*.csv")):
+    if force:
+        for f in list(USER_DATA.glob("api_*.csv")) + list(USER_DATA.glob("*.tmp")):
+            f.unlink(missing_ok=True)
+    if force or not any(USER_DATA.glob("E0_*.csv")):
         for f in BUNDLED_DATA.glob("*.csv"):
             shutil.copy2(f, USER_DATA / f.name)
 
@@ -575,7 +579,16 @@ class App(ctk.CTk):
 
     # -- data ------------------------------------------------------------------
     def load_data(self):
-        """Read results and fixtures, predict upcoming games and save those predictions."""
+        """Read results and fixtures, predict upcoming games and save those predictions.
+        If the saved data is damaged, restore the copy bundled with the app and carry on."""
+        try:
+            self._load_data()
+        except Exception:
+            ensure_user_data(force=True)
+            self.feed_note = "Saved data was damaged and has been restored. Press Update data."
+            self._load_data()
+
+    def _load_data(self):
         played = load_matches(USER_DATA)
         self.played = played[played["FTR"].notna()].reset_index(drop=True)
         upcoming = load_upcoming(self.played, USER_DATA)
@@ -674,6 +687,8 @@ class App(ctk.CTk):
                             if year == start - 1:
                                 raise
                     download.fetch(download.FIXTURES_URL, USER_DATA / "fixtures.csv")
+                except download.BadDownload:
+                    problems.append("football-data.co.uk sent unexpected data, so the previous data was kept.")
                 except Exception:
                     problems.append("Couldn't reach football-data.co.uk.")
             if api_key:

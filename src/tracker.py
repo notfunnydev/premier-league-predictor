@@ -3,6 +3,7 @@
 A prediction is only logged while the game's result is NOT in the data the
 model used, so it can never be informed by the result it's judged against.
 """
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -18,7 +19,15 @@ def load(path):
     path = Path(path)
     if not path.exists():
         return pd.DataFrame(columns=COLUMNS)
-    return pd.read_csv(path, parse_dates=["Date"], dtype={"Season": str})
+    try:
+        log = pd.read_csv(path, parse_dates=["Date"], dtype={"Season": str})
+        if not set(COLUMNS) <= set(log.columns):
+            raise ValueError("missing columns")
+        return log
+    except Exception:
+        # Damaged log: keep it for inspection and start a fresh one rather than crash.
+        os.replace(path, path.with_name("predictions.bad.csv"))
+        return pd.DataFrame(columns=COLUMNS)
 
 
 def record(path, preds, played, horizon=None):

@@ -10,6 +10,7 @@ Writes two files into the data folder:
   api_fixtures.csv  upcoming and in-play matches (with live score if playing)
 """
 import difflib
+import os
 import re
 from pathlib import Path
 
@@ -95,8 +96,16 @@ def parse_matches(payload, known_teams):
 
 def update(data_dir, api_key, known_teams):
     """Download and save. Returns (number of results, number of upcoming fixtures)."""
-    results, fixtures = parse_matches(fetch_matches(api_key), known_teams)
+    payload = fetch_matches(api_key)
+    if not isinstance(payload, dict) or not payload.get("matches"):
+        raise ApiError("football-data.org sent no matches. Keeping the previous data.")
+    results, fixtures = parse_matches(payload, known_teams)
     data_dir = Path(data_dir)
-    results.to_csv(data_dir / "api_results.csv", index=False)
-    fixtures.to_csv(data_dir / "api_fixtures.csv", index=False)
+    # Write via temp files, so a failure never leaves a half-written file behind.
+    for df, name in ((results, "api_results.csv"), (fixtures, "api_fixtures.csv")):
+        if df.empty:
+            df = pd.DataFrame(columns=["Date", "HomeTeam", "AwayTeam", "Season"])
+        tmp = data_dir / f"{name}.tmp"
+        df.to_csv(tmp, index=False)
+        os.replace(tmp, data_dir / name)
     return len(results), len(fixtures)

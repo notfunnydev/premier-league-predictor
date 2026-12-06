@@ -3,8 +3,11 @@
 Each season is one CSV (E0 = English Premier League). Season codes look like
 "2324" for 2023-24.
 """
+import io
+import os
 from pathlib import Path
 
+import pandas as pd
 import requests
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -13,6 +16,13 @@ FIXTURES_URL = "https://www.football-data.co.uk/fixtures.csv"
 
 FIRST_SEASON = 2015  # 2015-16
 LAST_SEASON = 2026   # 2026-27 (in progress)
+MAX_BYTES = 20 * 1024 * 1024
+SEASON_COLUMNS = {"Date", "HomeTeam", "AwayTeam", "FTR"}
+FIXTURE_COLUMNS = {"Div", "Date", "HomeTeam", "AwayTeam"}
+
+
+class BadDownload(Exception):
+    """The server answered, but not with the data we expected (e.g. an HTML error page)."""
 
 
 def season_codes(first=FIRST_SEASON, last=LAST_SEASON):
@@ -20,10 +30,38 @@ def season_codes(first=FIRST_SEASON, last=LAST_SEASON):
     return [f"{y % 100:02d}{(y + 1) % 100:02d}" for y in range(first, last + 1)]
 
 
+def check_csv(content, required):
+    """Raise BadDownload unless `content` is a CSV with the required columns."""
+    if not content or len(content) > MAX_BYTES:
+        raise BadDownload("empty or oversized file")
+    try:
+        try:
+            head = pd.read_csv(io.BytesIO(content), encoding="utf-8-sig", nrows=5)
+        except UnicodeDecodeError:
+            head = pd.read_csv(io.BytesIO(content), encoding="latin-1", nrows=5)
+    except Exception as exc:
+        raise BadDownload(f"not a readable CSV ({exc})") from exc
+    columns = {str(c).replace("ï»¿", "").strip() for c in head.columns}
+    missing = required - columns
+    if missing:
+        raise BadDownload(f"missing columns {sorted(missing)}")
+
+
+def replace_file(dest, content):
+    """Write via a temporary file, so a failure never leaves a half-written file."""
+    dest = Path(dest)
+    tmp = dest.with_name(dest.name + ".tmp")
+    tmp.write_bytes(content)
+    os.replace(tmp, dest)
+
+
 def fetch(url, dest):
+    """Download a CSV and replace `dest` only if it really is the data we expect."""
     resp = requests.get(url, timeout=30, headers={"User-Agent": "match-outcome-predictor"})
     resp.raise_for_status()
-    dest.write_bytes(resp.content)
+    required = FIXTURE_COLUMNS if url == FIXTURES_URL else SEASON_COLUMNS
+    check_csv(resp.content, required)
+    replace_file(dest, resp.content)
     return len(resp.content)
 
 
