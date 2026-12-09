@@ -1,19 +1,18 @@
-"""Shared prediction logic for the command-line script and the desktop app.
-
-Uses the plain XGBoost booster saved as JSON, so it needs only pandas and
-xgboost (no scikit-learn), which keeps the packaged app small.
+"""Team summaries (form, league table) shared by the CLI and the app, plus the
+original full-pipeline XGBoost predictor, kept as the reference the fast engine
+(engine.py) is tested against. xgboost is only imported if that class is used.
 """
 from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
-import xgboost as xgb
-
 from features import build_features
 
 
 class Predictor:
     def __init__(self, model_path):
+        import xgboost as xgb
+        self._xgb = xgb
         self.booster = xgb.Booster()
         self.booster.load_model(str(model_path))
         self.features = self.booster.feature_names
@@ -25,7 +24,7 @@ class Predictor:
             return fixtures.assign(p_home=[], p_draw=[], p_away=[])
         feats = build_features(pd.concat([played, fixtures], ignore_index=True))
         feats = feats.tail(len(fixtures)).reset_index(drop=True)
-        probs = self.booster.predict(xgb.DMatrix(feats[self.features]))
+        probs = self.booster.predict(self._xgb.DMatrix(feats[self.features]))
         out = feats.copy()
         out["p_home"], out["p_draw"], out["p_away"] = probs[:, 0], probs[:, 1], probs[:, 2]
         return out

@@ -12,9 +12,9 @@ from pathlib import Path
 import pandas as pd
 
 from features import LABEL_NAMES, load_matches, load_upcoming
-from predictor import Predictor
+from engine import Engine
 
-MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "xgb_final.json"
+MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "model_trees.json"
 
 
 def parse_fixtures(args, played):
@@ -35,14 +35,15 @@ def parse_fixtures(args, played):
 
 
 def main():
-    predictor = Predictor(MODEL_PATH)
     played = load_matches()
-    played = played[played["FTR"].notna()]
+    played = played[played["FTR"].notna()].reset_index(drop=True)
     upcoming = parse_fixtures(sys.argv[1:], played) if len(sys.argv) > 1 else load_upcoming(played)
     if upcoming.empty:
         sys.exit("No upcoming fixtures found. Pass some, e.g. \"Arsenal v Chelsea\".")
 
-    preds = predictor.predict(played, upcoming)
+    engine = Engine(MODEL_PATH)
+    engine.refresh(played, list(upcoming["HomeTeam"]) + list(upcoming["AwayTeam"]))
+    preds = engine.predict_fixtures(upcoming)
     print(f"{'Date':<12}{'Match':<34}{'Home':>7}{'Draw':>7}{'Away':>7}   Pick")
     for row in preds.itertuples():
         p = [row.p_home, row.p_draw, row.p_away]

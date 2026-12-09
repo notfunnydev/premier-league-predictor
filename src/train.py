@@ -18,6 +18,7 @@ from sklearn.model_selection import TimeSeriesSplit
 from xgboost import XGBClassifier
 
 import plots
+from engine import export_trees
 from features import build_features, feature_columns, load_matches
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -142,6 +143,8 @@ def main():
     final = make_xgb(**xgb_params).fit(played[cols], played["target"].astype(int))
     # Plain XGBoost JSON (keeps feature names); loadable without scikit-learn.
     final.get_booster().save_model(MODEL_DIR / "xgb_final.json")
+    # Same trees in a plain format the desktop app evaluates with NumPy (no xgboost needed).
+    export_trees(MODEL_DIR / "xgb_final.json", MODEL_DIR / "model_trees.json", played[cols])
 
     summary = {
         "test_season": TEST_SEASON,

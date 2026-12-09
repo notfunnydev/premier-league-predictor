@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Premier League Predictor</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><i class="orb o1"></i><i class="orb o2"></i><i class="orb o3"></i><i class="orb o4"></i></div>
+
+<header class="titlebar pywebview-drag-region">
+  <div class="lights">
+    <button class="light close" data-win="close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="M3 3l4 4M7 3l-4 4"/></svg></button>
+    <button class="light min" data-win="min" aria-label="Minimise"><svg viewBox="0 0 10 10"><path d="M2.5 5h5"/></svg></button>
+    <button class="light max" data-win="max" aria-label="Maximise"><svg viewBox="0 0 10 10"><path d="M3 6.5V3h3.5M7 3.5V7H3.5"/></svg></button>
+  </div>
+  <div class="title">Premier League Predictor</div>
+</header>
+
+<div class="shell">
+  <nav class="sidebar glass" aria-label="Pages">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" class="brand-mark"><circle cx="16" cy="16" r="12"/><path d="M16 9l5 3.6-1.9 5.9h-6.2L11 12.6z"/></svg>
+      <div><b>Predictor</b><span>Premier League</span></div>
+    </div>
+    <button class="nav active" data-page="predict"><svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>Predict</button>
+    <button class="nav" data-page="fixtures"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Fixtures</button>
+    <button class="nav" data-page="record"><svg viewBox="0 0 24 24"><path d="M4 12.5l4.5 4.5L20 6"/></svg>Track record</button>
+    <button class="nav" data-page="table"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h14"/></svg>Table</button>
+    <button class="nav" data-page="accuracy"><svg viewBox="0 0 24 24"><path d="M5 19V11M12 19V5M19 19v-6"/></svg>Accuracy</button>
+
+    <div class="side-foot">
+      <div class="status" id="status"><span class="dot"></span><div><b id="status-results">Loading data…</b><span id="status-feed"></span></div></div>
+      <button class="pill blue" id="update-btn"><span class="spinner"></span><span class="lbl">Update data</span></button>
+      <button class="pill ghost" id="settings-btn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>Settings</button>
+    </div>
+  </nav>
+
+  <main id="main">
+    <div class="toast" id="toast" role="status"></div>
+
+    <!-- Predict -->
+    <section class="page active" id="page-predict">
+      <div class="matchup">
+        <div class="picker" id="pick-home" data-side="home"></div>
+        <button class="swap glass" id="swap" aria-label="Swap home and away"><svg viewBox="0 0 24 24"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg></button>
+        <div class="picker" id="pick-away" data-side="away"></div>
+      </div>
+
+      <div class="hero glass rim">
+        <div class="hero-head">
+          <div class="verdict" id="verdict">&nbsp;</div>
+          <div class="verdict-sub" id="verdict-sub">&nbsp;</div>
+        </div>
+        <div class="track" id="track">
+          <div class="seg home" id="seg-home"><span></span></div>
+          <div class="seg draw" id="seg-draw"><span></span></div>
+          <div class="seg away" id="seg-away"><span></span></div>
+        </div>
+        <div class="legend">
+          <div><i class="sw home"></i><span id="lg-home">Home win</span><b id="pc-home">–</b></div>
+          <div><i class="sw draw"></i><span>Draw</span><b id="pc-draw">–</b></div>
+          <div><i class="sw away"></i><span id="lg-away">Away win</span><b id="pc-away">–</b></div>
+        </div>
+      </div>
+
+      <div class="teams">
+        <div class="team glass" id="card-home"></div>
+        <div class="team glass" id="card-away"></div>
+      </div>
+      <p class="fine">Draws are rarely the single most likely result, so the model almost never picks one.</p>
+    </section>
+
+    <!-- Fixtures -->
+    <section class="page" id="page-fixtures">
+      <h1>Fixtures</h1>
+      <p class="lede">The next 10 days, with the model's chances for each game.</p>
+      <div id="fixtures"></div>
+    </section>
+
+    <!-- Track record -->
+    <section class="page" id="page-record">
+      <h1>Track record</h1>
+      <p class="lede">Every prediction the app has made, checked against the real result.</p>
+      <div class="tiles" id="record-tiles"></div>
+      <div class="seg-control glass" id="record-filter">
+        <button class="on" data-f="all">All weeks</button><button data-f="latest">Latest week</button>
+      </div>
+      <div id="record"></div>
+    </section>
+
+    <!-- Table -->
+    <section class="page" id="page-table">
+      <h1>Table</h1>
+      <p class="lede" id="table-lede">This season so far.</p>
+      <div class="glass table-wrap"><table id="league"><thead><tr>
+        <th class="num">#</th><th>Team</th><th class="num">P</th><th class="num">GF</th><th class="num">GA</th><th class="num">GD</th><th class="num">Pts</th>
+      </tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <!-- Accuracy -->
+    <section class="page" id="page-accuracy">
+      <h1>Accuracy</h1>
+      <p class="lede">How often the pick was right on games the model never saw in training, against two simple rivals.</p>
+      <div id="accuracy"></div>
+    </section>
+  </main>
+</div>
+
+<!-- Settings sheet -->
+<div class="scrim" id="scrim" hidden>
+  <div class="sheet glass rim" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <h2 id="sheet-title">Live scores</h2>
+    <p>Results normally appear a day or two after a game. With a free football-data.org key, the app gets results within minutes and shows live scores.</p>
+    <label for="api-key">football-data.org key</label>
+    <div class="field glass"><input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"><button id="reveal" class="link" type="button">Show</button></div>
+    <button class="link" id="signup" type="button">Get a free key</button>
+    <div class="sheet-actions">
+      <button class="pill ghost" id="cancel">Cancel</button>
+      <button class="pill blue" id="save">Save and update</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

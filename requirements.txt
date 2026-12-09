@@ -4,6 +4,7 @@ scikit-learn>=1.5
 xgboost>=2.1
 matplotlib>=3.9
 requests>=2.32
-customtkinter>=5.2
+# desktop app window (uses the Edge WebView2 engine built into Windows)
+pywebview>=5.0
 # packaging the desktop app
 pyinstaller>=6.10

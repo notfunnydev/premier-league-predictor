@@ -1,11 +1,11 @@
 # Premier League Match Outcome Predictor
 
 Predicts whether a Premier League match ends in a **home win, draw or away win**, using
-only information available before kickoff. Built with pandas, scikit-learn, XGBoost and matplotlib, with a desktop app in CustomTkinter.
+only information available before kickoff. Built with pandas, scikit-learn, XGBoost and matplotlib, with a glass-style desktop app (pywebview, HTML/CSS).
 
 ## Download the app
 
-**[Download PremierLeaguePredictor.exe](https://github.com/notfunnydev/premier-league-predictor/releases/latest)** (Windows, about 115 MB, no Python needed).
+**[Download PremierLeaguePredictor.exe](https://github.com/notfunnydev/premier-league-predictor/releases/latest)** (Windows, about 33 MB, no Python needed).
 
 Pick any two teams to get win/draw/loss probabilities, see predictions for the next fixtures,
 check the league table, and press **Update data** to pull in the latest results.
@@ -14,8 +14,10 @@ check the league table, and press **Update data** to pull in the latest results.
 
 ![App: upcoming fixtures](assets/app_fixtures.png)
 
+![App: track record](assets/app_track_record.png)
+
 > Windows may say "Windows protected your PC" the first time, because the app isn't code-signed.
-> Click **More info → Run anyway**. The first launch takes a few seconds while it unpacks.
+> Click **More info → Run anyway**. The app uses Microsoft Edge WebView2, which comes with Windows 10 and 11.
 
 ### Where the data comes from
 
@@ -121,9 +123,11 @@ src/download.py   fetch season CSVs and fixtures from football-data.co.uk
 src/features.py   load matches, rolling form, Elo, feature table (no leakage)
 src/train.py      time-ordered train/test, XGBoost tuning (TimeSeriesSplit), evaluation
 src/plots.py      matplotlib charts
-src/predictor.py  shared prediction logic (plain XGBoost model, no scikit-learn needed)
+src/engine.py     fast predictions: model trees evaluated with NumPy + cached team form
+src/predictor.py  league table and team summaries (+ the reference XGBoost predictor)
 src/predict.py    predict upcoming fixtures from the command line
-src/app.py        desktop app (CustomTkinter)
+src/app.py        desktop app backend (pywebview window)
+web/              the app's glass UI (HTML, CSS, JavaScript; no frameworks)
 src/livefeed.py   football-data.org results, fixtures and live scores
 src/tracker.py    prediction log and track record
 build_exe.ps1     package the app into one .exe with PyInstaller
@@ -137,6 +141,10 @@ outputs/          charts and metrics.json
   which would let the model learn from the future.
 - **Tuning** uses `TimeSeriesSplit` on the training seasons only, optimising log loss.
 - 2015-16 is a warm-up season: it seeds the rolling stats and Elo but isn't trained on.
+- **Fast app predictions.** The trained trees are exported to `models/model_trees.json` and
+  evaluated with NumPy (matches XGBoost to within 2e-7). Each team's current form and Elo are
+  computed once per data load, so a prediction takes about 1 ms instead of rebuilding all
+  4,300 matches' features (130 ms), and the app doesn't need to ship XGBoost or SciPy.
 
 ## Ideas to extend
 
